@@ -1,0 +1,166 @@
+# Пайплайн задания 2. Terraform-код и описание пайплайна: Task2Advanced/README.md.
+# Файл лежит в корне репозитория, потому что GitHub Actions запускает workflow только из .github/workflows.
+name: terraform
+
+on:
+  pull_request:
+    paths:
+      - "Task1Advanced/**"
+      - "Task2Advanced/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Task1Advanced/**"
+      - "Task2Advanced/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Окружение"
+        type: choice
+        options: [dev, stage, prod]
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || inputs.environment || 'dev' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TF_VERSION: "1.17.3"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  fmt:
+    name: terraform fmt
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt -check
+        run: |
+          terraform fmt -check -recursive -diff Task1Advanced
+          terraform fmt -check -recursive -diff Task2Advanced
+
+  validate:
+    name: terraform validate (${{ matrix.environment }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, stage, prod]
+    defaults:
+      run:
+        working-directory: Task2Advanced/envs/${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init без backend
+        run: terraform init -backend=false
+
+      - name: terraform validate
+        run: terraform validate
+
+  plan:
+    name: terraform plan (${{ inputs.environment || 'dev' }})
+    if: github.event_name != 'pull_request'
+    needs: [fmt, validate]
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment || 'dev' }}-plan
+    env:
+      TF_ENV: ${{ inputs.environment || 'dev' }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+      YC_SERVICE_ACCOUNT_KEY_FILE: ${{ secrets.YC_SA_KEY_JSON }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+    defaults:
+      run:
+        working-directory: Task2Advanced/envs/${{ inputs.environment || 'dev' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: terraform init -backend-config="bucket=${TF_STATE_BUCKET}"
+
+      - name: terraform plan
+        run: terraform plan -lock=false -var-file="${TF_ENV}.tfvars" -out=tfplan
+
+      - name: План в сводку запуска
+        run: |
+          {
+            echo "### terraform plan: ${TF_ENV}"
+            echo '```'
+            terraform show -no-color tfplan
+            echo '```'
+          } >>"${GITHUB_STEP_SUMMARY}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan-${{ env.TF_ENV }}
+          path: |
+            Task2Advanced/envs/${{ env.TF_ENV }}/tfplan
+            Task2Advanced/envs/${{ env.TF_ENV }}/.terraform.lock.hcl
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  apply:
+    name: terraform apply (${{ inputs.environment || 'dev' }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment || 'dev' }}
+    env:
+      TF_ENV: ${{ inputs.environment || 'dev' }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      YC_SERVICE_ACCOUNT_KEY_FILE: ${{ secrets.YC_SA_KEY_JSON }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+    defaults:
+      run:
+        working-directory: Task2Advanced/envs/${{ inputs.environment || 'dev' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfplan-${{ env.TF_ENV }}
+          path: Task2Advanced/envs/${{ env.TF_ENV }}
+
+      - name: terraform init
+        run: terraform init -backend-config="bucket=${TF_STATE_BUCKET}"
+
+      - name: terraform apply сохранённого плана
+        run: terraform apply tfplan
