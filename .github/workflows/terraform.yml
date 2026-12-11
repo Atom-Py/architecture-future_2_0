@@ -80,7 +80,7 @@ jobs:
         run: terraform validate
 
   plan:
-    name: terraform plan (${{ inputs.environment || 'dev' }})
+    name: terraform plan
     if: github.event_name != 'pull_request'
     needs: [fmt, validate]
     runs-on: ubuntu-24.04
@@ -131,7 +131,7 @@ jobs:
           retention-days: 1
 
   apply:
-    name: terraform apply (${{ inputs.environment || 'dev' }})
+    name: terraform apply
     needs: plan
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment || 'dev' }}
