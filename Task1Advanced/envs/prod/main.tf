@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.5"
+  required_version = ">= 1.9"
 
   required_providers {
     yandex = {
@@ -29,6 +29,7 @@ module "vm_module" {
   data_disk_size = var.data_disk_size
   data_disk_type = var.data_disk_type
   subnet_id      = var.subnet_id
+  subnet_cidr    = var.subnet_cidr
   nat            = var.nat
   ssh_public_key = file(pathexpand(var.ssh_public_key_path))
   labels         = var.labels

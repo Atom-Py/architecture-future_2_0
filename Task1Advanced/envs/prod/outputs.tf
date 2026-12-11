@@ -18,6 +18,14 @@ output "external_ip" {
   value = module.vm_module.external_ip
 }
 
+output "network_id" {
+  value = module.vm_module.network_id
+}
+
+output "subnet_id" {
+  value = module.vm_module.subnet_id
+}
+
 output "boot_disk_id" {
   value = module.vm_module.boot_disk_id
 }

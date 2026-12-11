@@ -23,6 +23,16 @@ output "external_ip" {
   value       = var.nat ? yandex_compute_instance.this.network_interface[0].nat_ip_address : null
 }
 
+output "network_id" {
+  description = "ID сети, созданной модулем, null при существующей подсети"
+  value       = local.create_network ? yandex_vpc_network.this[0].id : null
+}
+
+output "subnet_id" {
+  description = "ID подсети ВМ"
+  value       = local.subnet_id
+}
+
 output "boot_disk_id" {
   description = "ID загрузочного диска"
   value       = yandex_compute_instance.this.boot_disk[0].disk_id

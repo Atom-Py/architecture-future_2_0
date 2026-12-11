@@ -66,8 +66,20 @@ variable "data_disk_type" {
 }
 
 variable "subnet_id" {
-  description = "ID подсети для сетевого интерфейса"
+  description = "ID существующей подсети. Если не задан, модуль создаёт сеть и подсеть"
   type        = string
+  default     = null
+}
+
+variable "subnet_cidr" {
+  description = "CIDR подсети, которую создаёт модуль, если subnet_id не задан"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = (var.subnet_cidr == null) != (var.subnet_id == null)
+    error_message = "Задайте ровно один параметр: subnet_id существующей подсети или subnet_cidr новой."
+  }
 }
 
 variable "nat" {

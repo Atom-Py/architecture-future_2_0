@@ -59,8 +59,15 @@ variable "data_disk_type" {
 }
 
 variable "subnet_id" {
-  description = "ID подсети окружения"
+  description = "ID существующей подсети окружения"
   type        = string
+  default     = null
+}
+
+variable "subnet_cidr" {
+  description = "CIDR подсети, которую создаёт модуль"
+  type        = string
+  default     = null
 }
 
 variable "nat" {

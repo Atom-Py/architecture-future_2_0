@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.5"
+  required_version = ">= 1.9"
 
   required_providers {
     yandex = {
@@ -9,8 +9,28 @@ terraform {
   }
 }
 
+locals {
+  create_network = var.subnet_id == null
+  subnet_id      = local.create_network ? yandex_vpc_subnet.this[0].id : var.subnet_id
+}
+
 data "yandex_compute_image" "this" {
   family = var.image_family
+}
+
+resource "yandex_vpc_network" "this" {
+  count  = local.create_network ? 1 : 0
+  name   = "${var.name}-net"
+  labels = var.labels
+}
+
+resource "yandex_vpc_subnet" "this" {
+  count          = local.create_network ? 1 : 0
+  name           = "${var.name}-subnet"
+  zone           = var.zone
+  network_id     = yandex_vpc_network.this[0].id
+  v4_cidr_blocks = [var.subnet_cidr]
+  labels         = var.labels
 }
 
 resource "yandex_compute_disk" "data" {
@@ -53,7 +73,7 @@ resource "yandex_compute_instance" "this" {
   }
 
   network_interface {
-    subnet_id = var.subnet_id
+    subnet_id = local.subnet_id
     nat       = var.nat
   }
 
